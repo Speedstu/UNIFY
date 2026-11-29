@@ -1,0 +1,20 @@
+[package]
+name = "unify-android"
+version = "6.0.0"
+edition = "2021"
+[lib]
+name = "unify_android"
+crate-type = ["cdylib"]
+[dependencies]
+tiny_http = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+regex = "1"
+url = "2"
+sha2 = "0.10"
+jni = "0.21"
+getrandom = "0.2"
+[profile.release]
+strip = true
+lto = "thin"

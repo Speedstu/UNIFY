@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tech.speedstu.unify" android:versionCode="640" android:versionName="6.4.0">
+ <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <queries><package android:name="com.vivo.musicwidgetmix"/></queries>
+ <application android:label="UNIFY" android:icon="@drawable/ic_unify" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true" android:networkSecurityConfig="@xml/network_security" android:hardwareAccelerated="true" android:extractNativeLibs="true">
+  <activity android:name="tech.speedstu.unify.MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+  <provider android:name="tech.speedstu.unify.UpdateManager$ApkProvider" android:authorities="tech.speedstu.unify.updates" android:exported="false" android:grantUriPermissions="true"/>
+  <receiver android:name="tech.speedstu.unify.UnifyMediaService$Controls" android:exported="false"/>
+  <service android:name="tech.speedstu.unify.UnifyMediaService" android:exported="true" android:foregroundServiceType="mediaPlayback"><intent-filter><action android:name="android.media.browse.MediaBrowserService"/><action android:name="com.vivo.musicwidgetmix.support.service"/></intent-filter></service>
+ </application>
+</manifest>

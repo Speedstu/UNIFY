@@ -1,0 +1,18 @@
+[package]
+name = "unify"
+version = "5.0.0"
+edition = "2021"
+[dependencies]
+tiny_http = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+regex = "1"
+url = "2"
+sha2 = "0.10"
+webbrowser = "1"
+
+[target.'cfg(windows)'.dependencies]
+wry = '0.54'
+tao = '0.34'
+

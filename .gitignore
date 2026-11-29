@@ -1,0 +1,17 @@
+target/
+build/
+tools/
+tmp/
+data/
+.cargo/
+*.apk
+*.idsig
+*.p12
+*.jks
+*.keystore
+password.txt
+*.log
+*.exit
+.env*
+avd/
+*.exe
