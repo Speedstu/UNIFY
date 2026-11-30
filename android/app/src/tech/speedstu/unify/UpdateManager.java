@@ -53,6 +53,7 @@ public final class UpdateManager {
         String[] parts=tag.substring(1).split("\\.");return Long.parseLong(parts[0])*100+Long.parseLong(parts[1])*10+Long.parseLong(parts[2]);
     }
     void check(boolean manual){
+        if(activity.getPackageName().endsWith(".preview")){if(manual)toast("Édition de test : mises à jour officielles désactivées.");return;}
         if(busy)return;
         if(!manual&&System.currentTimeMillis()-prefs.getLong("last",0)<6*60*60*1000L)return;
         busy=true;
