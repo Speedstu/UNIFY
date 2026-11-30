@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tech.speedstu.unify" android:versionCode="640" android:versionName="6.4.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tech.speedstu.unify" android:versionCode="650" android:versionName="6.5.0">
  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
