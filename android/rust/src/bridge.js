@@ -56,7 +56,7 @@ function paintLyrics(){let el=$('lyrictext');if(!el)return;let i=lyrics.findLast
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;try{if(b.dataset.page){render(b.dataset.page,'','all');return}if(b.dataset.action){let a=b.dataset.action;if(a==='playlist-rename'){let name=prompt('Nouveau nom',state.playlists?.[b.dataset.id]?.name||'');if(name)act(a,b.dataset.id,{name});return}if(a==='delete-playlist'){if(confirm('Supprimer cette playlist ?')){await act(a,b.dataset.id);render('library','','all')}return}if(a==='playlist-remove'){act(a,b.dataset.id,{playlist:b.dataset.playlist});return}if(a==='playlist-add'){let p=Object.entries(state.playlists||{});if(!p.length){toast('Crée une playlist d’abord');return}let n=Number(prompt(p.map((x,i)=>(i+1)+'. '+x[1].name).join('\n')))-1;if(p[n])act(a,b.dataset.id,{playlist:p[n][0]});}else act(a,b.dataset.id);return}
 switch(b.id){case 'newPlaylist':{let name=prompt('Nom de la playlist');if(name)act('new-playlist','',{name});break}
 case 'link':{let url=prompt('Lien SoundCloud');if(url){await api('/api/link',{url});render('library','','all')}break}
-case 'syncon':{let r=await api('/api/sync',{mode:'configure',folder:$("syncfolder").value});$("syncstatus").textContent=r.status;break} case 'syncpush':case 'syncpull':{if(confirm('Remplacer la bibliothèque '+(b.id==='syncpush'?'distante':'locale')+' ?')){let r=await api('/api/sync',{mode:b.id==='syncpush'?'push':'pull'});toast(r.status);render();}break} case 'displayInfo':location.href='unify://display';break; case 'checkUpdate':location.href='unify://update';break; case 'export':{let data=await api('/api/export');window.androidExportString=JSON.stringify(data,null,2);location.href='unify://export';break}
+case 'syncon':{let r=await api('/api/sync',{mode:'configure',folder:$("syncfolder").value});$("syncstatus").textContent=r.status;break} case 'syncpush':case 'syncpull':{if(confirm('Remplacer la bibliothèque '+(b.id==='syncpush'?'distante':'locale')+' ?')){let r=await api('/api/sync',{mode:b.id==='syncpush'?'push':'pull'});toast(r.status);render();}break} case 'fpsTest':testFrameCadence();break; case 'displayInfo':location.href='unify://display';break; case 'checkUpdate':location.href='unify://update';break; case 'export':{let data=await api('/api/export');window.androidExportString=JSON.stringify(data,null,2);location.href='unify://export';break}
 case 'import':$('importfile').click();break;
 case 'lyrics':{if(!track){toast('Choisis un titre');break}let t=track;let r=await api('/api/lyrics?'+new URLSearchParams({title:t.title,artist:t.artist,duration:Math.round(duration)}));if(track!==t)return;if(r.syncedLyrics){lyrics=r.syncedLyrics.split('\n').flatMap(line=>{let m=line.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/);return m?[{time:Number(m[1])*60+Number(m[2]),text:m[3]}]:[]}).sort((a,b)=>a.time-b.time);paintLyrics()}else $('lyrictext').textContent=r.plainLyrics||'Paroles indisponibles';break}
 }}catch(e){toast(e.message)}});
@@ -79,4 +79,23 @@ function androidMediaCommand(cmd,ms,id){
  else if(['next','prev','shuffle','repeat'].includes(cmd))act(cmd)
  else if(cmd==='queue-play'&&id)act('play',id,{page:'radio-plan'})
  else if((cmd==='like-on'||cmd==='like-off')&&track){let liked=!!state.liked?.includes(track.id);if(liked!==(cmd==='like-on'))act('like',track.id)}
+}
+
+let cadenceRunning=false;
+function testFrameCadence(){
+ if(cadenceRunning)return;let rail=$('fpsTestTrack'),dot=$('fpsTestDot'),label=$('fpsResult'),button=$('fpsTest');if(!rail||!dot||!label||!button)return;
+ cadenceRunning=true;rail.hidden=false;button.disabled=true;label.textContent='Mesure de la cadence WebView en cours…';
+ let width=Math.max(0,rail.clientWidth-20),start=null,previous=null,intervals=[];
+ function finish(message){cadenceRunning=false;if(button.isConnected){button.disabled=false;label.textContent=message}}
+ function frame(now){
+  if(document.hidden||!rail.isConnected){finish('Test interrompu');return}
+  if(start===null){start=now;previous=now}
+  let elapsed=now-start;dot.style.transform='translateX('+width*(.5-.5*Math.cos(elapsed/240))+ 'px)';
+  if(elapsed>300&&previous!==null&&now>previous)intervals.push(now-previous);
+  previous=now;
+  if(elapsed<2600){requestAnimationFrame(frame);return}
+  let sorted=intervals.slice().sort((a,b)=>a-b),mean=intervals.reduce((a,b)=>a+b,0)/Math.max(1,intervals.length),p95=sorted[Math.min(sorted.length-1,Math.floor(sorted.length*.95))];
+  finish(intervals.length?'Cadence des callbacks : '+(1000/mean).toFixed(1)+' Hz · intervalle p95 : '+p95.toFixed(1)+' ms. Ce test ne mesure pas toutes les images réellement affichées.':'Mesure indisponible');
+ }
+ requestAnimationFrame(frame);
 }
