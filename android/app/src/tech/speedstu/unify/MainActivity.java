@@ -17,6 +17,31 @@ public final class MainActivity extends Activity {
     static { System.loadLibrary("unify_android"); }
     private static native String startNative(String dataDir);
     private WebView web;
+
+    // Prefer the highest same-resolution mode up to 144 Hz, only for this window.
+    private float requestedHz=60f;
+    private void requestFluidDisplay(){
+        Display display=getWindowManager().getDefaultDisplay();
+        Display.Mode current=display.getMode(),best=current;
+        for(Display.Mode mode:display.getSupportedModes()){
+            if(mode.getPhysicalWidth()==current.getPhysicalWidth()&&mode.getPhysicalHeight()==current.getPhysicalHeight()
+                &&mode.getRefreshRate()<=144.5f&&mode.getRefreshRate()>best.getRefreshRate())best=mode;
+        }
+        requestedHz=best.getRefreshRate();
+        WindowManager.LayoutParams p=getWindow().getAttributes();
+        if(p.preferredDisplayModeId!=best.getModeId()){p.preferredDisplayModeId=best.getModeId();getWindow().setAttributes(p);}
+        if(web!=null&&android.os.Build.VERSION.SDK_INT>=35){
+            // Reflective call keeps older system/WebView implementations compatible.
+            try{View.class.getMethod("setRequestedFrameRate",float.class).invoke(web,requestedHz);}catch(ReflectiveOperationException ignored){}
+        }
+    }
+    private void showRefreshDiagnostics(){
+        float actual=getWindowManager().getDefaultDisplay().getRefreshRate();
+        new android.app.AlertDialog.Builder(this).setTitle("Fluidité de l'écran")
+          .setMessage(String.format(java.util.Locale.FRANCE,"Mode demandé : %.1f Hz\nMode écran actuel : %.1f Hz\nLe taux d'images rendu peut être inférieur ; OriginOS et le WebView restent décisionnaires.",requestedHz,actual))
+          .setPositiveButton("OK",null).show();
+    }
+
     private UpdateManager updater;
     private boolean mediaVisible=false;
     private String mediaSource="";
@@ -53,7 +78,7 @@ public final class MainActivity extends Activity {
         loading.setTextSize(20);
         loading.setGravity(Gravity.CENTER);
         root.addView(loading,new FrameLayout.LayoutParams(-1,-1));
-        setContentView(root);
+        setContentView(root);requestFluidDisplay();
         new Thread(()->{
             String result;
             try { result=startNative(getFilesDir().getAbsolutePath()); }
@@ -71,7 +96,8 @@ public final class MainActivity extends Activity {
     }
     private void createWeb(FrameLayout root,TextView loading) {
         web=new WebView(this);
-        web.setBackgroundColor(Color.rgb(14,14,15));
+        web.setBackgroundColor(Color.rgb(9,9,9));
+        requestFluidDisplay();
         WebSettings settings=web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -93,6 +119,7 @@ public final class MainActivity extends Activity {
                 if("unify".equals(u.getScheme())){
                     if("export".equals(u.getHost()))exportLibrary();
                     else if("update".equals(u.getHost())&&updater!=null)updater.check(true);
+                    else if("display".equals(u.getHost()))showRefreshDiagnostics();
                     else if("source".equals(u.getHost()))openSource(u.getQueryParameter("url"));
                     return true;
                 }
@@ -184,6 +211,6 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){
         super.onPause();mediaVisible=false;
     }
-    @Override protected void onResume(){super.onResume();mediaVisible=true;if(web!=null)web.onResume();if(updater!=null){updater.resume();if(web!=null)updater.check(false);}}
+    @Override protected void onResume(){super.onResume();mediaVisible=true;requestFluidDisplay();if(web!=null)web.onResume();if(updater!=null){updater.resume();if(web!=null)updater.check(false);}}
     @Override protected void onDestroy(){UnifyMediaService.detach(this);stopService(new Intent(this,UnifyMediaService.class));pumpActive=false;pumpHandler.removeCallbacks(pump);if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }
