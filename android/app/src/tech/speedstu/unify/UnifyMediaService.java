@@ -24,7 +24,9 @@ public final class UnifyMediaService extends MediaBrowserService {
     private static final int NOTICE=601;
     private static final String VIVO_SUPPORT="vivomusicmix.media.metadata.support_event";
     private static final String VIVO_QUEUE="vivomusicmix_current_list";
-    private static final long VIVO_BASIC=1L|2L|4L|64L|256L;
+    private static final long VIVO_BASIC=1L|2L|4L|64L|128L|256L;
+    private static final String VIVO_MODE="vivomusicmix.media.metadata.LOOP_MODE";
+    private static final String VIVO_MODE_ACTION="vivomusicmix.media.action.PLAY_MODE";
     private static final long VIVO_SEEK=1L<<4;
     private long lastNotificationAt=0;
     private MediaSession session;
@@ -61,6 +63,7 @@ public final class UnifyMediaService extends MediaBrowserService {
         session.setSessionActivity(open);
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS|MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         session.setRatingType(Rating.RATING_HEART);
+        session.setPlaybackToLocal(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build());
         session.setCallback(new MediaSession.Callback(){
             @Override public void onPlay(){command("play",0,null);}
             @Override public void onPause(){command("pause",0,null);}
@@ -71,7 +74,7 @@ public final class UnifyMediaService extends MediaBrowserService {
             @Override public void onSetRating(Rating rating){if(rating!=null&&rating.isRated())command(rating.hasHeart()?"like-on":"like-off",0,null);}
             @Override public void onSkipToQueueItem(long id){String item=queueIds.get(id);if(item!=null)command("queue-play",0,item);}
             @Override public void onPlayFromMediaId(String id,Bundle e){if(queueIds.containsValue(id))command("queue-play",0,id);}
-            @Override public void onCustomAction(String action,Bundle e){if("unify.shuffle".equals(action))command("shuffle",0,null);else if("unify.repeat".equals(action))command("repeat",0,null);}
+            @Override public void onCustomAction(String action,Bundle e){if("unify.shuffle".equals(action))command("shuffle",0,null);else if("unify.repeat".equals(action))command("repeat",0,null);else if(VIVO_MODE_ACTION.equals(action)&&e!=null){int mode=e.getInt(VIVO_MODE,0);if(mode>=1&&mode<=3)command("mode",mode,null);}}
         },handler);
         setSessionToken(session.getSessionToken());
         noisyReceiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction()))command("pause",0,null);}};
@@ -107,7 +110,7 @@ public final class UnifyMediaService extends MediaBrowserService {
     private void publish(JSONObject d){
         if(session==null)return;
         String id=d.optString("id"),url=d.optString("art");
-        boolean change=!id.equals(currentId), metadataChange=change||last==null||duration(d)!=duration(last)||d.optBoolean("liked")!=last.optBoolean("liked");
+        boolean change=!id.equals(currentId), metadataChange=change||last==null||duration(d)!=duration(last)||d.optBoolean("liked")!=last.optBoolean("liked")||d.optBoolean("shuffle")!=last.optBoolean("shuffle")||d.optInt("repeat")!=last.optInt("repeat")||!d.optString("title").equals(last.optString("title"))||!d.optString("artist").equals(last.optString("artist"));
         boolean statusChange=last==null||d.optBoolean("playing")!=last.optBoolean("playing")||d.optBoolean("loading")!=last.optBoolean("loading");
         source=d.optString("source");currentId=id;last=d;
         if(change||!url.equals(artworkUrl)){art=null;artworkUrl=url;metadataChange=true;loadArtwork(id,url);}
@@ -140,12 +143,17 @@ public final class UnifyMediaService extends MediaBrowserService {
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE,d.optString("title"))
             .putString(MediaMetadata.METADATA_KEY_ARTIST,d.optString("artist"))
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,d.optString("artist"))
+            .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST,d.optString("artist"))
+            .putString(MediaMetadata.METADATA_KEY_ALBUM,d.optString("artist"))
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION,d.optString("title")+" · "+d.optString("artist"))
+            .putLong(VIVO_MODE,d.optBoolean("shuffle")?3L:d.optInt("repeat")==2?2L:1L)
             .putLong(MediaMetadata.METADATA_KEY_DURATION,duration(d))
             .putLong(VIVO_SUPPORT,VIVO_BASIC|(duration(d)>0?VIVO_SEEK:0L))
             .putRating(MediaMetadata.METADATA_KEY_RATING,Rating.newHeartRating(d.optBoolean("liked")))
             .putRating(MediaMetadata.METADATA_KEY_USER_RATING,Rating.newHeartRating(d.optBoolean("liked")));
+        if(artworkUrl.startsWith("https://")){b.putString(MediaMetadata.METADATA_KEY_ART_URI,artworkUrl);b.putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI,artworkUrl);b.putString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,artworkUrl);}
         if(art!=null){b.putBitmap(MediaMetadata.METADATA_KEY_ART,art);b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,art);b.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON,art);}
-        session.setMetadata(b.build());
+        MediaMetadata metadata=b.build();session.setMetadata(metadata);android.util.Log.d("UNIFY-Media","Published metadata: titlePresent="+!d.optString("title").isEmpty()+", artistPresent="+!d.optString("artist").isEmpty()+", durationMs="+duration(d)+", artwork="+(art!=null));
     }
     private void loadArtwork(String id,String url){
         if(!url.startsWith("https://"))return;
@@ -173,18 +181,19 @@ public final class UnifyMediaService extends MediaBrowserService {
     private void notification(){
         if(last==null)return;boolean playing=last.optBoolean("playing");lastNotificationAt=SystemClock.elapsedRealtime();
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-        b.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(last.optString("title")).setContentText(last.optString("artist"))
+        b.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(last.optString("title")).setContentText(last.optString("artist")).setSubText("UNIFY")
             .setContentIntent(open).setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true).setShowWhen(false).setOngoing(playing)
             .setCategory(Notification.CATEGORY_TRANSPORT).setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2))
             .addAction(android.R.drawable.ic_media_previous,"Précédent",action("prev",1))
             .addAction(playing?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,playing?"Pause":"Lecture",action(playing?"pause":"play",2))
             .addAction(android.R.drawable.ic_media_next,"Suivant",action("next",3));
+        Bundle details=new Bundle();details.putCharSequence(Notification.EXTRA_BIG_TEXT,last.optString("artist")+" – "+last.optString("title"));b.addExtras(details);
         if(duration(last)>0){int max=(int)Math.min(Integer.MAX_VALUE,duration(last));int progress=(int)Math.min(max,position(last));b.setProgress(max,progress,false);}
         if(art!=null)b.setLargeIcon(art);
         try{
             if((playing||last.optBoolean("loading"))&&!"yt".equals(source)){if(!foreground){startForeground(NOTICE,b.build());foreground=true;}else getSystemService(NotificationManager.class).notify(NOTICE,b.build());}
             else{if(foreground){stopForeground(false);foreground=false;}getSystemService(NotificationManager.class).notify(NOTICE,b.build());}
-        }catch(Exception ignored){}
+        }catch(Exception ex){android.util.Log.w("UNIFY-Media","Notification publication failed",ex);}
     }
     @Override public void onDestroy(){
         if(instance==this)instance=null;pendingSnapshot=null;
