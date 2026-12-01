@@ -556,10 +556,10 @@ fn page(st: &State, p: &str, q: &str, source: &str) -> R<Value> {
             html.push_str("<p>Importer tes fichiers audio personnels.</p><input id='files' type='file' accept='audio/*' multiple>")
         }
         if p == "home" {
-            html.push_str("<div class='homehero'><small>RADIO</small><h2>Radio intelligente</h2><p>Des titres similaires à tes écoutes.</p><button id='homeRadio'>▶ Écouter</button></div>");html.push_str(&recent_shelf(&list));html.push_str("<h2>Écoutés récemment</h2>")
+            html.push_str("<div class='homehero'><small>RADIO</small><h2>Radio intelligente</h2><p>Des titres similaires à tes écoutes.</p><button id='homeRadio'>▶ Écouter</button></div>");html.push_str(&recent_shelf(&list));if list.len()>8{html.push_str("<h2>Autres écoutes</h2>")}
         }
         if p=="library"{html.push_str("<div class='libraryLinks'><button data-page='liked'>Titres aimés</button><button data-page='offline'>Fichiers locaux</button><button data-page='history'>Historique</button><button data-page='queue'>File de lecture</button></div><h2>Playlists</h2>");for (id,p) in &l.playlists{html.push_str(&format!("<article><button class='track' data-page='playlist:{}'><span class='cover'>♫</span><span><b>{}</b><small>{} titres</small></span></button></article>",esc(id),esc(&p.name),p.ids.len()));}html.push_str("<button id='newPlaylistInline'>＋ Nouvelle playlist</button><h2>Tous les titres</h2>");}
-        html.push_str(&rows(&l, &list, p));
+        if p=="home"&&!list.is_empty(){if list.len()>8{html.push_str(&rows(&l,&list[8..],p));}}else{html.push_str(&rows(&l, &list, p));}
     }
     let context = list.iter().map(|t| &t.id).collect::<Vec<_>>();
     let nav = l
