@@ -27,6 +27,7 @@ const widget="window.SC={Widget:function(){let events={},time=0,active=false;con
  assert.equal(await p.locator('#title').textContent(),'Night Drive');
  await p.locator('#nowOpen').click();await p.locator('#np').waitFor();
  await p.waitForFunction(()=>npLyrics.length===2);
+ await p.waitForFunction(()=>document.getElementById('np').getAnimations().every(a=>a.playState!=='running'));
  let geometry=await p.evaluate(()=>{let f=document.querySelector('footer').getBoundingClientRect(),v=document.querySelector('#np').getBoundingClientRect(),c=document.querySelector('.controls').getBoundingClientRect();return {footer:f.bottom,view:v.bottom,footerTop:f.top,controls:c.bottom,viewport:innerHeight,width:document.documentElement.scrollWidth,inner:innerWidth}});
  assert.ok(geometry.footer<=geometry.viewport+1&&geometry.view<=geometry.footerTop+1&&geometry.controls<=geometry.footer+1&&geometry.width<=geometry.inner+1,JSON.stringify(geometry));
  await p.locator('#seek').evaluate(el=>{el.value=500;seekCommit()});await p.waitForFunction(()=>position>=89&&position<110);await p.waitForFunction(()=>npLast===1);
