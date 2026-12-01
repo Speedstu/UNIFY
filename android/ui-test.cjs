@@ -3,7 +3,7 @@ const { chromium }=require('playwright');
 const fs=require('node:fs');const path=require('node:path');
 const assert=require('node:assert/strict');
 const root=path.join(__dirname,'rust','src');
-const tracks=[{id:'sc:1',source:'sc',title:'Night Drive',artist:'Test artist',art:'',url:'https://soundcloud.com/test/one',duration:180},{id:'sc:2',source:'sc',title:'Midnight City',artist:'Test artist',art:'',url:'https://soundcloud.com/test/two',duration:220}];
+const tracks=[{id:'sc:1',source:'sc',title:'Night Drive',artist:'Test artist',art:'https://unify.test/art.svg',url:'https://soundcloud.com/test/one',duration:180},{id:'sc:2',source:'sc',title:'Midnight City',artist:'Test artist',art:'https://unify.test/art.svg',url:'https://soundcloud.com/test/two',duration:220}];
 let current=null,liked=[],queue=[],nav=[],index=-1,requests=0;
 const state=()=>({current,tracks:Object.fromEntries(tracks.map(t=>[t.id,t])),liked,queue,playlists:{},history:nav.slice().reverse(),smart_session:true,shuffle:false,radio:true,repeat:0});
 const row=t=>"<article><button class='track' data-action='play' data-id='"+t.id+"'><span class='cover'>♫</span><span><b>"+t.title+"</b><small>"+t.artist+"</small></span></button><button data-action='like' data-id='"+t.id+"'>♡</button><button data-action='track-menu' data-id='"+t.id+"'>⋯</button></article>";
@@ -13,6 +13,7 @@ const widget="window.SC={Widget:function(){let events={},time=0,active=false;con
  await p.route('**/*',async r=>{let u=new URL(r.request().url()),p=u.pathname;let json=x=>r.fulfill({json:x});
  if(u.hostname==='w.soundcloud.com'){if(p.endsWith('api.js'))return r.fulfill({contentType:'application/javascript',body:widget});return r.fulfill({contentType:'text/html',body:'<html></html>'})}
  if(u.hostname!=='unify.test')return r.abort();
+ if(p==='/art.svg')return r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#343434"/><circle cx="150" cy="150" r="95" fill="#ddd"/></svg>'});
  if(p==='/')return r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'shell.html'),'utf8')});
  if(p==='/bridge.js'||p==='/studio.js')return r.fulfill({contentType:'application/javascript',body:fs.readFileSync(path.join(root,p.slice(1)),'utf8')});
  if(p==='/api/page'){requests++;return json({state:state(),context:tracks.map(t=>t.id),html:'<h1>'+u.searchParams.get('page')+'</h1>'+tracks.map(row).join(''),playlists:''})}
@@ -25,7 +26,7 @@ const widget="window.SC={Widget:function(){let events={},time=0,active=false;con
  let n=requests;await p.locator('.track').first().click();await p.waitForFunction(()=>playing===true);
  assert.equal(requests,n,'play must not rebuild page');
  assert.equal(await p.locator('#title').textContent(),'Night Drive');
- await p.locator('#nowOpen').click();await p.locator('#np').waitFor();
+ await p.locator('#nowOpen').click();await p.locator('#np').waitFor();assert.equal(await p.locator('#bottomNav button').count(),3);await p.waitForFunction(()=>playerGhost===null);
  await p.waitForFunction(()=>npLyrics.length===2);
  await p.waitForFunction(()=>document.getElementById('np').getAnimations().every(a=>a.playState!=='running'));
  let geometry=await p.evaluate(()=>{let f=document.querySelector('footer').getBoundingClientRect(),v=document.querySelector('#np').getBoundingClientRect(),c=document.querySelector('.controls').getBoundingClientRect();return {footer:f.bottom,view:v.bottom,footerTop:f.top,controls:c.bottom,viewport:innerHeight,width:document.documentElement.scrollWidth,inner:innerWidth}});
@@ -35,8 +36,8 @@ const widget="window.SC={Widget:function(){let events={},time=0,active=false;con
  await p.locator('footer [data-action=prev]').click();await p.waitForFunction(()=>track.id==='sc:1'&&playing);
  await p.locator('#toggle').click();await p.waitForFunction(()=>!playing);
  await p.locator('#toggle').click();await p.waitForFunction(()=>playing);
- await p.screenshot({path:'ci-ui-player.png'});await p.locator('#npClose').click();
- await p.locator('[data-action=track-menu]').first().click();await p.locator('#menuSheet').waitFor();await p.getByRole('button',{name:'Ajouter aux favoris'}).click();await p.waitForFunction(()=>state.liked.includes('sc:1'));
+ await p.screenshot({path:'ci-ui-player.png'});await p.locator('#npClose').click();await p.waitForFunction(()=>playerGhost===null);
+ await p.locator('[data-action=track-menu]').first().click();await p.locator('#menuSheet').waitFor();await p.getByRole('button',{name:'Ajouter aux favoris'}).click();await p.locator('#menuSheet').waitFor({state:'hidden'});await p.waitForFunction(()=>state.liked.includes('sc:1'));
  await p.screenshot({path:'ci-ui-home.png'});
  await p.setViewportSize({width:320,height:640});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'narrow viewport overflow');
  assert.deepEqual(errors,[]);console.log('PASS: load, play without rerender, full player geometry, seek, lyric timing, next/previous, pause/resume, action sheet, narrow screen, no page exceptions');
