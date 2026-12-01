@@ -63,5 +63,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag="v6.5.0-preview.${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" preview/UNIFY-Standalone-preview.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "UNIFY 6.5 standalone test ($GITHUB_RUN_NUMBER)" --notes "Installs alongside official UNIFY without deleting existing data. Temporary signing key, separate library, official updater disabled. Origin Island integration is not guaranteed. Not an official update."
+          tag="v6.6.0-preview.${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" preview/UNIFY-Standalone-preview.apk preview/UNIFY-OriginIslandTest-preview.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "UNIFY 6.6 Origin Island test ($GITHUB_RUN_NUMBER)" --notes "Standalone and Origin Island test editions. Origin Island edition uses com.tencent.qqmusic, an allowlisted ID; do not install if QQ Music is installed. Temporary signing key, separate library, official updater disabled. Not an official update. Physical OriginOS validation pending."
