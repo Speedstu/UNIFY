@@ -24,7 +24,7 @@ jar cf ci-build/classes.jar -C ci-build/classes .
 "$BT/d8" --lib "$JAR" --min-api 24 --output ci-build/dex ci-build/classes.jar
 # Preview key is generated locally on the runner; never replace the production release with it.
 keytool -genkeypair -keystore ci-build/preview.p12 -storetype PKCS12 -storepass preview-only -keypass preview-only -alias preview -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=UNIFY CI preview' -noprompt
-for flavor in Android OriginOS Standalone; do
+for flavor in Android OriginOS Standalone OriginIslandTest; do
   manifest="ci-build/manifest-$flavor.xml"
   cp app/AndroidManifest.xml "$manifest"
   sed -i 's/android:versionCode="640"/android:versionCode="650"/;s/android:versionName="6.4.0"/android:versionName="6.5.0"/' "$manifest"
@@ -33,6 +33,9 @@ for flavor in Android OriginOS Standalone; do
   fi
   if [[ "$flavor" == Standalone ]]; then
     sed -i 's/package="tech.speedstu.unify"/package="tech.speedstu.unify.preview"/;s/android:authorities="tech.speedstu.unify.updates"/android:authorities="tech.speedstu.unify.preview.updates"/;s/android:label="UNIFY"/android:label="UNIFY 6.5 Test"/' "$manifest"
+  fi
+  if [[ "$flavor" == OriginIslandTest ]]; then
+    sed -i 's/package="tech.speedstu.unify"/package="com.tencent.qqmusic"/;s/android:authorities="tech.speedstu.unify.updates"/android:authorities="com.tencent.qqmusic.updates"/;s/android:label="UNIFY"/android:label="UNIFY Island Test"/' "$manifest"
   fi
   "$BT/aapt2" link -I "$JAR" --manifest "$manifest" --min-sdk-version 24 --target-sdk-version 34 -o "ci-build/$flavor.apk" ci-build/resources.zip
   python3 - "ci-build/$flavor.apk" "$SO" <<'PY'
@@ -51,6 +54,6 @@ done
 cat > ci-dist/README.txt <<'EOF'
 CI preview only. Preview APKs have an ephemeral signing key and cannot update an existing official UNIFY installation.
 Do not uninstall your current application to test these APKs: that can erase your library.
-Standalone preview uses a separate package so it can coexist with the official installation. Origin Island compatibility is not guaranteed for the separate package.
+OriginIslandTest uses the allowlisted package com.tencent.qqmusic; do not install if QQ Music is already installed. It can coexist with cn.missevan UNIFY. Standalone preview uses a separate package so it can coexist with the official installation. Origin Island compatibility is not guaranteed for the separate package.
 Unsigned APKs are supplied for signing with the original official key. Neither is an official release.
 EOF
