@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -50,15 +50,20 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UNIFY-Android-ARM64-preview
-          path: |
-            android/ci-dist/*
-            android/ci-ui-*.png
+          path: android/ci-dist/*
+          if-no-files-found: error
+
+      - name: Upload UI screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: UNIFY-UI-screenshots
+          path: android/ci-ui-*.png
           if-no-files-found: error
 
   publish-preview:
     if: github.event_name == 'push' && github.ref == 'refs/heads/origin-fluid-ui'
     needs: android
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
