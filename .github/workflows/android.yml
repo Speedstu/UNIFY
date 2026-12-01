@@ -1,0 +1,80 @@
+name: Android ARM64 build
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, origin-fluid-ui]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test mobile UI in Chromium
+        working-directory: android
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+          node ui-test.cjs
+      - name: Install Android toolchain
+        run: |
+          export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fL --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$RUNNER_TEMP/android-tools.zip"
+          unzip -q "$RUNNER_TEMP/android-tools.zip" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (set +o pipefail; yes | "$SDKMANAGER" --licenses >/dev/null)
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          "$SDKMANAGER" --install 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.3.13750724'
+          rustup target add aarch64-linux-android
+      - name: Compile Rust and package APKs
+        run: bash android/build-ci.sh
+      - name: Upload compiled preview APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: UNIFY-Android-ARM64-preview
+          path: android/ci-dist/*
+          if-no-files-found: error
+
+      - name: Upload UI screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: UNIFY-UI-screenshots
+          path: android/ci-ui-*.png
+          if-no-files-found: error
+
+  publish-preview:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/origin-fluid-ui'
+    needs: android
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: UNIFY-Android-ARM64-preview
+          path: preview
+      - name: Publish standalone test download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v6.7.0-preview.${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" preview/UNIFY-Standalone-preview.apk preview/UNIFY-OriginIslandTest-preview.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "UNIFY 6.7 Origin Island test ($GITHUB_RUN_NUMBER)" --notes "Standalone and Origin Island test editions. Origin Island edition uses com.tencent.qqmusic, an allowlisted ID; do not install if QQ Music is installed. Temporary signing key, separate library, official updater disabled. Not an official update. Physical OriginOS validation pending."

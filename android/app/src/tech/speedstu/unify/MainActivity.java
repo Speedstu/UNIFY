@@ -17,13 +17,40 @@ public final class MainActivity extends Activity {
     static { System.loadLibrary("unify_android"); }
     private static native String startNative(String dataDir);
     private WebView web;
+
+    // Prefer the highest same-resolution mode up to 144 Hz, only for this window.
+    private float requestedHz=60f;
+    private void requestFluidDisplay(){
+        Display display=getWindowManager().getDefaultDisplay();
+        Display.Mode current=display.getMode(),best=current;
+        for(Display.Mode mode:display.getSupportedModes()){
+            if(mode.getPhysicalWidth()==current.getPhysicalWidth()&&mode.getPhysicalHeight()==current.getPhysicalHeight()
+                &&mode.getRefreshRate()<=144.5f&&mode.getRefreshRate()>best.getRefreshRate())best=mode;
+        }
+        requestedHz=best.getRefreshRate();
+        WindowManager.LayoutParams p=getWindow().getAttributes();
+        if(p.preferredDisplayModeId!=best.getModeId()){p.preferredDisplayModeId=best.getModeId();getWindow().setAttributes(p);}
+        if(web!=null&&android.os.Build.VERSION.SDK_INT>=35){
+            // Reflective call keeps older system/WebView implementations compatible.
+            try{View.class.getMethod("setRequestedFrameRate",float.class).invoke(web,requestedHz);}catch(ReflectiveOperationException ignored){}
+        }
+    }
+    private void showRefreshDiagnostics(){
+        float actual=getWindowManager().getDefaultDisplay().getRefreshRate();
+        new android.app.AlertDialog.Builder(this).setTitle("Fluidité de l'écran")
+          .setMessage(String.format(java.util.Locale.FRANCE,"Mode demandé : %.1f Hz\nMode écran actuel : %.1f Hz\nLe taux d'images rendu peut être inférieur ; OriginOS et le WebView restent décisionnaires.",requestedHz,actual))
+          .setPositiveButton("OK",null).show();
+    }
+
     private UpdateManager updater;
     private boolean mediaVisible=false;
     private String mediaSource="";
     private long nextMediaUpdate=0;
+    private boolean mediaQueryPending=false;
+    private long mediaQueryAt=0;
     boolean isVisibleForMedia(){return mediaVisible;}
     void mediaCommand(String cmd,long position,String id){if(web==null)return;if(!mediaVisible&&"yt".equals(mediaSource)&&!"pause".equals(cmd))return;web.evaluateJavascript("window.androidMediaCommand&&androidMediaCommand("+org.json.JSONObject.quote(cmd)+","+position+","+org.json.JSONObject.quote(id==null?"":id)+")",null);}
-    private void updateMedia(){if(web==null||android.os.SystemClock.elapsedRealtime()<nextMediaUpdate)return;nextMediaUpdate=android.os.SystemClock.elapsedRealtime()+500;web.evaluateJavascript("window.androidMediaSnapshot?androidMediaSnapshot():''",value->{try{String s=decoded(value);if(!s.isEmpty()){org.json.JSONObject d=new org.json.JSONObject(s);mediaSource=d.optString("source");if(!mediaVisible&&"yt".equals(mediaSource)&&d.optBoolean("playing")){mediaCommand("pause",0,null);d.put("playing",false);}UnifyMediaService.update(this,d);}}catch(Exception ignored){}});}
+    private void updateMedia(){if(web==null||android.os.SystemClock.elapsedRealtime()<nextMediaUpdate)return;long now=android.os.SystemClock.elapsedRealtime();if(mediaQueryPending&&now-mediaQueryAt<2000)return;mediaQueryPending=true;mediaQueryAt=now;nextMediaUpdate=now+500;web.evaluateJavascript("window.androidMediaSnapshot?androidMediaSnapshot():''",value->{mediaQueryPending=false;try{String s=decoded(value);if(!s.isEmpty()){org.json.JSONObject d=new org.json.JSONObject(s);mediaSource=d.optString("source");if(!mediaVisible&&"yt".equals(mediaSource)&&d.optBoolean("playing")){mediaCommand("pause",0,null);d.put("playing",false);}UnifyMediaService.update(this,d);}}catch(Exception ignored){}});}
 
     private final android.os.Handler pumpHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean pumpActive=false;
@@ -53,7 +80,7 @@ public final class MainActivity extends Activity {
         loading.setTextSize(20);
         loading.setGravity(Gravity.CENTER);
         root.addView(loading,new FrameLayout.LayoutParams(-1,-1));
-        setContentView(root);
+        setContentView(root);requestFluidDisplay();
         new Thread(()->{
             String result;
             try { result=startNative(getFilesDir().getAbsolutePath()); }
@@ -71,7 +98,8 @@ public final class MainActivity extends Activity {
     }
     private void createWeb(FrameLayout root,TextView loading) {
         web=new WebView(this);
-        web.setBackgroundColor(Color.rgb(14,14,15));
+        web.setBackgroundColor(Color.rgb(9,9,9));
+        requestFluidDisplay();
         WebSettings settings=web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -93,6 +121,7 @@ public final class MainActivity extends Activity {
                 if("unify".equals(u.getScheme())){
                     if("export".equals(u.getHost()))exportLibrary();
                     else if("update".equals(u.getHost())&&updater!=null)updater.check(true);
+                    else if("display".equals(u.getHost()))showRefreshDiagnostics();
                     else if("source".equals(u.getHost()))openSource(u.getQueryParameter("url"));
                     return true;
                 }
@@ -179,11 +208,11 @@ public final class MainActivity extends Activity {
     }
     @Override public void onBackPressed(){
         if(web==null){super.onBackPressed();return;}
-        web.evaluateJavascript("(function(){if(document.body.classList.contains('drawer-open')){document.body.classList.remove('drawer-open');return true}if(!document.getElementById('np').hidden){closeNp();return true}if(typeof page!=='undefined'&&page!=='home'){render('home','','all');return true}return false})()",value->{if(!"true".equals(value))super.onBackPressed();});
+        web.evaluateJavascript("(function(){if(!document.getElementById('menuSheet').hidden){closeTrackMenu();return true}if(document.body.classList.contains('drawer-open')){document.body.classList.remove('drawer-open');return true}if(!document.getElementById('np').hidden){closeNp();return true}if(typeof page!=='undefined'&&page!=='home'){render('home','','all');return true}return false})()",value->{if(!"true".equals(value))super.onBackPressed();});
     }
     @Override protected void onPause(){
         super.onPause();mediaVisible=false;
     }
-    @Override protected void onResume(){super.onResume();mediaVisible=true;if(web!=null)web.onResume();if(updater!=null){updater.resume();if(web!=null)updater.check(false);}}
+    @Override protected void onResume(){super.onResume();mediaVisible=true;requestFluidDisplay();if(web!=null)web.onResume();if(updater!=null){updater.resume();if(web!=null)updater.check(false);}}
     @Override protected void onDestroy(){UnifyMediaService.detach(this);stopService(new Intent(this,UnifyMediaService.class));pumpActive=false;pumpHandler.removeCallbacks(pump);if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }

@@ -400,25 +400,31 @@ fn metadata(st: &State, t: &mut Track) {
         }
     }
 }
-fn rows(l: &Library, tracks: &[Track], p: &str) -> String {
-    let mut html = String::new();
+fn cover_html(t:&Track,large:bool)->String{
+    let mut art=https(&t.art);
+    if large && art.contains(".sndcdn.com/") { art=art.replace("-large.","-t500x500."); }
+    if art.is_empty(){"<span class='cover' aria-hidden='true'>♫</span>".into()}
+    else {format!("<img class='cover' loading='lazy' decoding='async' src='{}' alt=''>",esc(&art))}
+}
+fn rows(l:&Library,tracks:&[Track],p:&str)->String{
+    let mut html=String::new();
     for t in tracks {
-        let id = esc(&t.id);
-        let art = https(&t.art);
-        let cover = if art.is_empty() {
-            "<span class='cover'>♪</span>".into()
-        } else {
-            format!(
-                "<img class='cover' loading='lazy' src='{}' alt=''>",
-                esc(&art)
-            )
-        };
-        html.push_str(&format!("<article><button class='track' data-action='play' data-id='{id}'>{cover}<span><b>{}</b><small>{} · {}</small></span></button><button data-action='like' data-id='{id}' title='Favori'>{}</button><button data-action='queue' data-id='{id}' title='Ajouter à la file'>＋</button><button data-action='playlist-add' data-id='{id}' title='Ajouter à une playlist'>▤</button><small>{}:{:02}</small>{}</article>",esc(&t.title),esc(&t.artist),match t.source.as_str(){"sc"=>"SoundCloud",_=>"Local"},if l.liked.contains(&t.id){"♥"}else{"♡"},t.duration as u64/60,t.duration as u64%60,if p=="queue"{format!("<button data-action='queue-up' data-id='{id}'>↑</button><button data-action='queue-down' data-id='{id}'>↓</button><button data-action='remove-queue' data-id='{id}'>×</button>")}else if let Some(p)=p.strip_prefix("playlist:"){format!("<button data-action='playlist-remove' data-id='{id}' data-playlist='{}'>×</button>",esc(p))}else{String::new()}));
+        let id=esc(&t.id);
+        let source=if t.source=="sc"{"SoundCloud"}else{"Local"};
+        let liked=l.liked.contains(&t.id);
+        let extra=if p=="queue"{format!("<button data-action='queue-up' data-id='{id}' hidden>↑</button><button data-action='queue-down' data-id='{id}' hidden>↓</button><button data-action='remove-queue' data-id='{id}' hidden>×</button>")}else if let Some(pid)=p.strip_prefix("playlist:"){format!("<button data-action='playlist-remove' data-id='{id}' data-playlist='{}' hidden>×</button>",esc(pid))}else{String::new()};
+        html.push_str(&format!("<article data-compact='true'><button class='track' data-action='play' data-id='{id}'>{}<span><b>{}</b><small>{} · {} · {}:{:02}</small></span></button><button data-action='like' data-id='{id}' aria-label='Favori' aria-pressed='{}'>{}</button><button data-action='track-menu' data-id='{id}' aria-label='Options du morceau'>⋯</button>{extra}</article>",cover_html(t,false),esc(&t.title),esc(&t.artist),source,t.duration as u64/60,t.duration as u64%60,liked,if liked{"♥"}else{"♡"}));
     }
-    if html.is_empty() {
-        html = "<p class='muted'>Aucun titre pour le moment.</p>".into()
-    }
+    if html.is_empty(){html="<p class='muted'>Aucun titre pour le moment.</p>".into()}
     html
+}
+fn recent_shelf(tracks:&[Track])->String{
+    if tracks.is_empty(){return String::new()}
+    let mut html=String::from("<h2>À réécouter</h2><div class='shelf'>");
+    for t in tracks.iter().take(8){
+        html.push_str(&format!("<button data-action='play' data-id='{}'>{}<b>{}</b><small>{}</small></button>",esc(&t.id),cover_html(t,true),esc(&t.title),esc(&t.artist)));
+    }
+    html.push_str("</div>");html
 }
 fn page(st: &State, p: &str, q: &str, source: &str) -> R<Value> {
     let mut remote = vec![];
@@ -521,7 +527,7 @@ fn page(st: &State, p: &str, q: &str, source: &str) -> R<Value> {
         html.push_str(&format!("<button data-action='playlist-rename' data-id='{}'>Renommer</button> <button data-action='delete-playlist' data-id='{}'>Supprimer</button>",esc(id),esc(id)));
     }
     if p == "settings" {
-        html.push_str("<h2>Mises à jour</h2><p>UNIFY 6.4.0 · GitHub Releases</p><button id='checkUpdate'>Vérifier les mises à jour</button><h2>Bibliothèque</h2><button id='export'>Exporter JSON</button> <button id='import'>Importer JSON</button><input id='importfile' type='file' accept='.json' hidden><h2>Sources</h2><p>SoundCloud et fichiers audio locaux. Les anciennes données YouTube restent disponibles dans le fichier JSON exporté.</p><h2>Synchronisation multi-appareils</h2><p>Sur Android, utilise Importer JSON et Exporter JSON pour transférer ta bibliothèque entre appareils. Les fichiers audio personnels restent locaux.</p><h2>Audio local</h2><label>Crossfade <input id='crossfade' type='range' min='0' max='12' value='0'></label><div id='eq'></div><h2>Lecture</h2><button data-action='autoplay'>Basculer lecture automatique</button>");
+        html.push_str("<h2>Écran et fluidité</h2><p>UNIFY demande le meilleur mode disponible jusqu’à 144 Hz.</p><button id='displayInfo'>Diagnostic du rafraîchissement</button> <button id='fpsTest'>Tester la cadence</button><div id='fpsTestTrack' hidden><span id='fpsTestDot'></span></div><p id='fpsResult' class='muted'></p><h2>Mises à jour</h2><p>UNIFY 6.7.0 · GitHub Releases</p><button id='checkUpdate'>Vérifier les mises à jour</button><h2>Bibliothèque</h2><button id='export'>Exporter JSON</button> <button id='import'>Importer JSON</button><input id='importfile' type='file' accept='.json' hidden><h2>Sources</h2><p>SoundCloud et fichiers audio locaux. Les anciennes données YouTube restent disponibles dans le fichier JSON exporté.</p><h2>Synchronisation multi-appareils</h2><p>Sur Android, utilise Importer JSON et Exporter JSON pour transférer ta bibliothèque entre appareils. Les fichiers audio personnels restent locaux.</p><h2>Audio local</h2><label>Crossfade <input id='crossfade' type='range' min='0' max='12' value='0'></label><div id='eq'></div><h2>Lecture</h2><button data-action='autoplay'>Basculer lecture automatique</button>");
     } else if p == "artists" {
         let mut artists = BTreeMap::<String, usize>::new();
         for t in l.tracks.values() {
@@ -550,9 +556,10 @@ fn page(st: &State, p: &str, q: &str, source: &str) -> R<Value> {
             html.push_str("<p>Importer tes fichiers audio personnels.</p><input id='files' type='file' accept='audio/*' multiple>")
         }
         if p == "home" {
-            html.push_str("<div class='homehero'><small>UNIFY RADIO</small><h2>Ta musique, sans interruption.</h2><p>Découvre des morceaux similaires à ce que tu écoutes.</p><button id='homeRadio'>✦ Lancer la radio</button></div><h2>Écoutés récemment</h2>")
+            html.push_str("<div class='homehero'><small>RADIO</small><h2>Radio intelligente</h2><p>Des titres similaires à tes écoutes.</p><button id='homeRadio'>▶ Écouter</button></div>");html.push_str(&recent_shelf(&list));if list.len()>8{html.push_str("<h2>Autres écoutes</h2>")}
         }
-        html.push_str(&rows(&l, &list, p));
+        if p=="library"{html.push_str("<div class='libraryLinks'><button data-page='liked'>Titres aimés</button><button data-page='offline'>Fichiers locaux</button><button data-page='history'>Historique</button><button data-page='queue'>File de lecture</button></div><h2>Playlists</h2>");for (id,p) in &l.playlists{html.push_str(&format!("<article><button class='track' data-page='playlist:{}'><span class='cover'>♫</span><span><b>{}</b><small>{} titres</small></span></button></article>",esc(id),esc(&p.name),p.ids.len()));}html.push_str("<button id='newPlaylistInline'>＋ Nouvelle playlist</button><h2>Tous les titres</h2>");}
+        if p=="home"&&!list.is_empty(){if list.len()>8{html.push_str(&rows(&l,&list[8..],p));}}else{html.push_str(&rows(&l, &list, p));}
     }
     let context = list.iter().map(|t| &t.id).collect::<Vec<_>>();
     let nav = l
