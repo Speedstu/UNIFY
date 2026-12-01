@@ -31,6 +31,11 @@ public final class UnifyMediaService extends MediaBrowserService {
     private String currentId="", artworkUrl="", source="";
     private Bitmap art;
     private boolean foreground=false;
+    private static JSONObject pendingSnapshot;
+    private long lastStateAt=0,lastPositionMs=0;
+    private int lastPlaybackState=-1;
+    private BroadcastReceiver noisyReceiver;
+    private final android.util.LruCache<String,Bitmap> artCache=new android.util.LruCache<String,Bitmap>(6*1024*1024){@Override protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
     private JSONObject last;
     private PendingIntent open;
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -40,7 +45,7 @@ public final class UnifyMediaService extends MediaBrowserService {
     static void detach(MainActivity a){if(activity.get()==a)activity.clear();}
     static void update(MainActivity a,JSONObject data){
         if(data==null||data.optString("id").isEmpty())return;
-        if(instance==null){if(a.isVisibleForMedia()){try{a.startService(new Intent(a,UnifyMediaService.class));}catch(Exception ignored){}}return;}
+        if(instance==null){pendingSnapshot=data;if(a.isVisibleForMedia()){try{a.startService(new Intent(a,UnifyMediaService.class));}catch(Exception ignored){}}return;}
         instance.publish(data);
     }
     private void command(String cmd, long position, String id){
@@ -69,6 +74,10 @@ public final class UnifyMediaService extends MediaBrowserService {
             @Override public void onCustomAction(String action,Bundle e){if("unify.shuffle".equals(action))command("shuffle",0,null);else if("unify.repeat".equals(action))command("repeat",0,null);}
         },handler);
         setSessionToken(session.getSessionToken());
+        noisyReceiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction()))command("pause",0,null);}};
+        IntentFilter noisy=new IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(noisyReceiver,noisy,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(noisyReceiver,noisy);
+        if(pendingSnapshot!=null){JSONObject d=pendingSnapshot;pendingSnapshot=null;publish(d);}
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
         // All notification commands use the private receiver below.
@@ -99,7 +108,7 @@ public final class UnifyMediaService extends MediaBrowserService {
         if(session==null)return;
         String id=d.optString("id"),url=d.optString("art");
         boolean change=!id.equals(currentId), metadataChange=change||last==null||duration(d)!=duration(last)||d.optBoolean("liked")!=last.optBoolean("liked");
-        boolean statusChange=last==null||d.optBoolean("playing")!=last.optBoolean("playing");
+        boolean statusChange=last==null||d.optBoolean("playing")!=last.optBoolean("playing")||d.optBoolean("loading")!=last.optBoolean("loading");
         source=d.optString("source");currentId=id;last=d;
         if(change||!url.equals(artworkUrl)){art=null;artworkUrl=url;metadataChange=true;loadArtwork(id,url);}
         if(metadataChange)metadata();
@@ -112,12 +121,16 @@ public final class UnifyMediaService extends MediaBrowserService {
             session.setQueue(list);notifyChildrenChanged("unify.queue");notifyChildrenChanged(VIVO_QUEUE);
         }
         long actions=PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_SEEK_TO|PlaybackState.ACTION_SET_RATING|PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM|PlaybackState.ACTION_PLAY_FROM_MEDIA_ID;
+        long now=SystemClock.elapsedRealtime();long pos=Math.min(duration(d)>0?duration(d):Long.MAX_VALUE,position(d));
+        int playState=d.optBoolean("loading")?PlaybackState.STATE_BUFFERING:d.optBoolean("playing")?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED;
+        long predicted=lastPositionMs+(lastPlaybackState==PlaybackState.STATE_PLAYING?now-lastStateAt:0);
+        boolean publishState=change||statusChange||lastPlaybackState!=playState||Math.abs(pos-predicted)>900||now-lastStateAt>=2000;
         PlaybackState.Builder b=new PlaybackState.Builder().setActions(actions)
-            .setState(d.optBoolean("playing")?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,position(d),d.optBoolean("playing")?1f:0f,SystemClock.elapsedRealtime());
+            .setState(playState,pos,playState==PlaybackState.STATE_PLAYING?1f:0f,now);
         b.addCustomAction("unify.shuffle","Aléatoire",android.R.drawable.ic_menu_rotate);
         b.addCustomAction("unify.repeat","Répétition",android.R.drawable.ic_menu_revert);
-        session.setPlaybackState(b.build());session.setActive(true);
-        if(change||statusChange||metadataChange||(d.optBoolean("playing")&&SystemClock.elapsedRealtime()-lastNotificationAt>=1500))notification();
+        if(publishState){session.setPlaybackState(b.build());lastStateAt=now;lastPositionMs=pos;lastPlaybackState=playState;}if(!session.isActive())session.setActive(true);
+        if(change||statusChange||metadataChange||(d.optBoolean("playing")&&SystemClock.elapsedRealtime()-lastNotificationAt>=3000))notification();
     }
     private void metadata(){
         JSONObject d=last;if(d==null)return;
@@ -136,6 +149,7 @@ public final class UnifyMediaService extends MediaBrowserService {
     }
     private void loadArtwork(String id,String url){
         if(!url.startsWith("https://"))return;
+        Bitmap cached=artCache.get(url);if(cached!=null){art=cached;return;}
         artworkExecutor.execute(()->{
             Bitmap bitmap=null;
             try{
@@ -147,7 +161,7 @@ public final class UnifyMediaService extends MediaBrowserService {
                 }finally{c.disconnect();}
             }catch(Exception ignored){}
             final Bitmap image=bitmap;
-            handler.post(()->{if(instance==this&&image!=null&&id.equals(currentId)&&url.equals(artworkUrl)){art=image;metadata();notification();}});
+            handler.post(()->{if(instance==this&&image!=null&&id.equals(currentId)&&url.equals(artworkUrl)){artCache.put(url,image);art=image;metadata();notification();}});
         });
     }
     public static final class Controls extends BroadcastReceiver {
@@ -168,12 +182,13 @@ public final class UnifyMediaService extends MediaBrowserService {
         if(duration(last)>0){int max=(int)Math.min(Integer.MAX_VALUE,duration(last));int progress=(int)Math.min(max,position(last));b.setProgress(max,progress,false);}
         if(art!=null)b.setLargeIcon(art);
         try{
-            if(playing&&!"yt".equals(source)){if(!foreground){startForeground(NOTICE,b.build());foreground=true;}else getSystemService(NotificationManager.class).notify(NOTICE,b.build());}
+            if((playing||last.optBoolean("loading"))&&!"yt".equals(source)){if(!foreground){startForeground(NOTICE,b.build());foreground=true;}else getSystemService(NotificationManager.class).notify(NOTICE,b.build());}
             else{if(foreground){stopForeground(false);foreground=false;}getSystemService(NotificationManager.class).notify(NOTICE,b.build());}
         }catch(Exception ignored){}
     }
     @Override public void onDestroy(){
-        if(instance==this)instance=null;
+        if(instance==this)instance=null;pendingSnapshot=null;
+        if(noisyReceiver!=null){try{unregisterReceiver(noisyReceiver);}catch(Exception ignored){}noisyReceiver=null;}
         if(session!=null){session.setActive(false);session.release();session=null;}
         if(foreground)stopForeground(true);getSystemService(NotificationManager.class).cancel(NOTICE);
         super.onDestroy();
