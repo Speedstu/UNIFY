@@ -27,12 +27,11 @@ keytool -genkeypair -keystore ci-build/preview.p12 -storetype PKCS12 -storepass 
 for flavor in Android OriginOS Standalone OriginIslandTest; do
   manifest="ci-build/manifest-$flavor.xml"
   cp app/AndroidManifest.xml "$manifest"
-  sed -i 's/android:versionCode="640"/android:versionCode="650"/;s/android:versionName="6.4.0"/android:versionName="6.5.0"/' "$manifest"
   if [[ "$flavor" == OriginOS ]]; then
     sed -i 's/package="tech.speedstu.unify"/package="cn.missevan"/;s/android:authorities="tech.speedstu.unify.updates"/android:authorities="cn.missevan.updates"/' "$manifest"
   fi
   if [[ "$flavor" == Standalone ]]; then
-    sed -i 's/package="tech.speedstu.unify"/package="tech.speedstu.unify.preview"/;s/android:authorities="tech.speedstu.unify.updates"/android:authorities="tech.speedstu.unify.preview.updates"/;s/android:label="UNIFY"/android:label="UNIFY 6.5 Test"/' "$manifest"
+    sed -i 's/package="tech.speedstu.unify"/package="tech.speedstu.unify.preview"/;s/android:authorities="tech.speedstu.unify.updates"/android:authorities="tech.speedstu.unify.preview.updates"/;s/android:label="UNIFY"/android:label="UNIFY Test"/' "$manifest"
   fi
   if [[ "$flavor" == OriginIslandTest ]]; then
     sed -i 's/package="tech.speedstu.unify"/package="com.tencent.qqmusic"/;s/android:authorities="tech.speedstu.unify.updates"/android:authorities="com.tencent.qqmusic.updates"/;s/android:label="UNIFY"/android:label="UNIFY Island Test"/' "$manifest"
