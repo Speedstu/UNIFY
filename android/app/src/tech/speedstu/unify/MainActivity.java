@@ -46,9 +46,11 @@ public final class MainActivity extends Activity {
     private boolean mediaVisible=false;
     private String mediaSource="";
     private long nextMediaUpdate=0;
+    private boolean mediaQueryPending=false;
+    private long mediaQueryAt=0;
     boolean isVisibleForMedia(){return mediaVisible;}
     void mediaCommand(String cmd,long position,String id){if(web==null)return;if(!mediaVisible&&"yt".equals(mediaSource)&&!"pause".equals(cmd))return;web.evaluateJavascript("window.androidMediaCommand&&androidMediaCommand("+org.json.JSONObject.quote(cmd)+","+position+","+org.json.JSONObject.quote(id==null?"":id)+")",null);}
-    private void updateMedia(){if(web==null||android.os.SystemClock.elapsedRealtime()<nextMediaUpdate)return;nextMediaUpdate=android.os.SystemClock.elapsedRealtime()+500;web.evaluateJavascript("window.androidMediaSnapshot?androidMediaSnapshot():''",value->{try{String s=decoded(value);if(!s.isEmpty()){org.json.JSONObject d=new org.json.JSONObject(s);mediaSource=d.optString("source");if(!mediaVisible&&"yt".equals(mediaSource)&&d.optBoolean("playing")){mediaCommand("pause",0,null);d.put("playing",false);}UnifyMediaService.update(this,d);}}catch(Exception ignored){}});}
+    private void updateMedia(){if(web==null||android.os.SystemClock.elapsedRealtime()<nextMediaUpdate)return;long now=android.os.SystemClock.elapsedRealtime();if(mediaQueryPending&&now-mediaQueryAt<2000)return;mediaQueryPending=true;mediaQueryAt=now;nextMediaUpdate=now+500;web.evaluateJavascript("window.androidMediaSnapshot?androidMediaSnapshot():''",value->{mediaQueryPending=false;try{String s=decoded(value);if(!s.isEmpty()){org.json.JSONObject d=new org.json.JSONObject(s);mediaSource=d.optString("source");if(!mediaVisible&&"yt".equals(mediaSource)&&d.optBoolean("playing")){mediaCommand("pause",0,null);d.put("playing",false);}UnifyMediaService.update(this,d);}}catch(Exception ignored){}});}
 
     private final android.os.Handler pumpHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean pumpActive=false;
@@ -206,7 +208,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onBackPressed(){
         if(web==null){super.onBackPressed();return;}
-        web.evaluateJavascript("(function(){if(document.body.classList.contains('drawer-open')){document.body.classList.remove('drawer-open');return true}if(!document.getElementById('np').hidden){closeNp();return true}if(typeof page!=='undefined'&&page!=='home'){render('home','','all');return true}return false})()",value->{if(!"true".equals(value))super.onBackPressed();});
+        web.evaluateJavascript("(function(){if(!document.getElementById('menuSheet').hidden){closeTrackMenu();return true}if(document.body.classList.contains('drawer-open')){document.body.classList.remove('drawer-open');return true}if(!document.getElementById('np').hidden){closeNp();return true}if(typeof page!=='undefined'&&page!=='home'){render('home','','all');return true}return false})()",value->{if(!"true".equals(value))super.onBackPressed();});
     }
     @Override protected void onPause(){
         super.onPause();mediaVisible=false;
